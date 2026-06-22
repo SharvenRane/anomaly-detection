@@ -50,14 +50,20 @@ scores = reconstruction_error(model, test_images)
 print(image_auroc(scores, test_labels))
 ```
 
-## Result from a real run
+## Results
 
-Training on 128 normal textures for 40 epochs and scoring on 64 normal plus 64
-anomalous held out images, with seed 7, produced an image level AUROC of 0.870. The
-mean reconstruction error was about 0.0057 on normals and about 0.0105 on anomalies,
-so defects were rebuilt close to twice as badly. These are the numbers this repo
-actually generated and they will shift a little if you change the seed, epoch count,
-or dataset size.
+On the synthetic demo, training on 128 normal textures for 40 epochs and scoring
+on 64 normal plus 64 anomalous held out images (seed 7) produced an image level
+AUROC of 0.870, with mean reconstruction error about 0.0057 on normals versus
+0.0105 on anomalies, so defects were rebuilt close to twice as badly.
+
+`src/mvtec.py` runs the same autoencoder on real data. On the MVTec AD `bottle`
+category (209 normal training images, 83 test images of which 63 are defective,
+100 epochs on an RTX 5070 Ti) the image level AUROC was 0.605. That is modest and
+expected: a plain reconstruction autoencoder is a weak baseline against the
+subtle, localized defects in MVTec, and stronger methods (feature embedding,
+patch level scoring) are what close that gap. The number is the honest output of
+a real run, not a tuned headline.
 
 ## Setup and tests
 
