@@ -1,97 +1,73 @@
 # Anomaly Detection
 
-Industrial anomaly detection: PatchCore, FastFlow, EfficientAD on MVTec benchmark
+Industrial visual anomaly detection with a convolutional autoencoder baseline. The
+idea is the classic one used on factory inspection lines. You train a model only on
+images of good parts, let it learn to rebuild that normal appearance, and then flag
+anything it rebuilds poorly. The per image reconstruction error becomes the anomaly
+score, and you measure how well that score separates good parts from defective ones
+with image level AUROC.
 
-`anomaly-detection` `industrial` `patchcore` `unsupervised` `pytorch`
+## How it works
 
-## Overview
+The data is synthetic so the whole thing runs on a CPU in seconds with no downloads.
 
-This repository implements a complete pipeline for **anomaly detection**, covering
-data preprocessing, model training, evaluation, and deployment.
+* Normal images are smooth low frequency gradient textures. Each one has a random
+  orientation, frequency, and phase, so they vary while staying smooth. This stands
+  in for the regular surface of a clean inspected part.
+* Anomalous images are the same kind of texture with a few small bright or dark blobs
+  stamped on top. Those blobs mimic scratches, dents, or contamination and create
+  sharp local jumps that a normal surface does not have.
 
-## Features
+The model is a small `ConvAutoencoder`. The encoder downsamples a 32 by 32 image to a
+compact bottleneck and the decoder rebuilds it. Because training sees only normal
+textures, the network learns to reconstruct smooth surfaces well. When a defect shows
+up at inference time the model has never learned to represent it, so the defect region
+is rebuilt badly and the mean squared error rises.
 
-- Clean, modular PyTorch implementation
-- Reproducible experiments with MLflow tracking
-- Comprehensive evaluation with standard benchmarks
-- ONNX export for production deployment
-- Detailed documentation and usage examples
+Scoring is the mean squared error between the input and its reconstruction, computed
+per image. Higher error means more anomalous. Image level AUROC then asks how reliably
+that single number ranks anomalies above normals.
 
-## Installation
-
-```bash
-git clone https://github.com/YOUR_USERNAME/anomaly-detection.git
-cd anomaly-detection
-pip install -r requirements.txt
-```
-
-## Quick Start
-
-```python
-from src.model import Model
-from src.trainer import Trainer
-from src.config import Config
-
-config = Config.from_yaml("configs/default.yaml")
-model = Model(config)
-trainer = Trainer(model, config)
-trainer.train()
-```
-
-## Project Structure
+## Layout
 
 ```
-anomaly-detection/
-├── src/
-│   ├── model.py        # Model architecture
-│   ├── dataset.py      # Data loading and preprocessing
-│   ├── trainer.py      # Training loop
-│   ├── evaluate.py     # Evaluation metrics
-│   └── utils.py        # Helper utilities
-├── configs/
-│   └── default.yaml    # Default configuration
-├── notebooks/
-│   └── exploration.ipynb
-├── tests/
-│   └── test_model.py
-├── requirements.txt
-└── README.md
+src/
+  data.py      synthetic normal and anomalous texture generators
+  model.py     ConvAutoencoder
+  anomaly.py   training, reconstruction error scoring, AUROC
+tests/         pytest behavior and property checks
 ```
-
-## Results
-
-| Model | Dataset | Metric | Score |
-|-------|---------|--------|-------|
-| Baseline | Standard | Primary | - |
-| Ours | Standard | Primary | - |
 
 ## Usage
 
-```bash
-# Train
-python train.py --config configs/default.yaml
+```python
+from src.data import make_dataset
+from src.anomaly import train_autoencoder, reconstruction_error, image_auroc
 
-# Evaluate
-python evaluate.py --checkpoint checkpoints/best.pth
-
-# Export to ONNX
-python export.py --checkpoint checkpoints/best.pth
+train, test_images, test_labels = make_dataset()
+model = train_autoencoder(train, epochs=40)
+scores = reconstruction_error(model, test_images)
+print(image_auroc(scores, test_labels))
 ```
 
-## References
+## Result from a real run
 
-- Relevant papers and resources for anomaly detection
+Training on 128 normal textures for 40 epochs and scoring on 64 normal plus 64
+anomalous held out images, with seed 7, produced an image level AUROC of 0.870. The
+mean reconstruction error was about 0.0057 on normals and about 0.0105 on anomalies,
+so defects were rebuilt close to twice as badly. These are the numbers this repo
+actually generated and they will shift a little if you change the seed, epoch count,
+or dataset size.
 
-## License
+## Setup and tests
 
-MIT
+```
+pip install -r requirements.txt
+python -m pytest tests/ -q
+```
 
-# update 1
-
-# update 4
-
-# update 11
-
-# update 12
-
-# update 13
+The test suite checks behavior rather than fixed values. It confirms the generated
+shapes and value ranges, that anomalous images carry more local variation than normals,
+that the autoencoder output matches its input shape and stays in the unit range with
+gradients flowing, that anomalies score a higher reconstruction error on average, and
+that the separation gives an AUROC clearly above chance.

@@ -1,51 +1,35 @@
+"""A small convolutional autoencoder for single channel images.
+
+The encoder downsamples to a compact bottleneck and the decoder reconstructs
+the input. Trained only on normal images, it learns to rebuild normal texture
+well and reconstructs unseen defect regions poorly, so reconstruction error
+becomes an anomaly score.
 """
-Anomaly Detection - Model Architecture
-"""
+
 import torch
 import torch.nn as nn
-import timm
-from einops import rearrange
 
 
-class AnomalyDetection(nn.Module):
-    """
-    Main model for anomaly detection.
-    """
-
-    def __init__(self, config):
+class ConvAutoencoder(nn.Module):
+    def __init__(self, in_channels=1, base=16, latent=32):
         super().__init__()
-        self.config = config
-        self.encoder = timm.create_model(
-            config.backbone,
-            pretrained=config.pretrained,
-            features_only=True
+        self.encoder = nn.Sequential(
+            nn.Conv2d(in_channels, base, 3, stride=2, padding=1),   # 32 -> 16
+            nn.ReLU(inplace=True),
+            nn.Conv2d(base, base * 2, 3, stride=2, padding=1),      # 16 -> 8
+            nn.ReLU(inplace=True),
+            nn.Conv2d(base * 2, latent, 3, stride=2, padding=1),    # 8 -> 4
+            nn.ReLU(inplace=True),
         )
-        self.head = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1),
-            nn.Flatten(),
-            nn.Linear(self.encoder.feature_info[-1]["num_chs"], config.num_classes)
+        self.decoder = nn.Sequential(
+            nn.ConvTranspose2d(latent, base * 2, 4, stride=2, padding=1),   # 4 -> 8
+            nn.ReLU(inplace=True),
+            nn.ConvTranspose2d(base * 2, base, 4, stride=2, padding=1),     # 8 -> 16
+            nn.ReLU(inplace=True),
+            nn.ConvTranspose2d(base, in_channels, 4, stride=2, padding=1),  # 16 -> 32
+            nn.Sigmoid(),
         )
 
     def forward(self, x):
-        features = self.encoder(x)
-        out = self.head(features[-1])
-        return out
-
-    def extract_features(self, x):
-        features = self.encoder(x)
-        pooled = nn.functional.adaptive_avg_pool2d(features[-1], 1)
-        return pooled.flatten(1)
-
-
-def build_model(config):
-    model = AnomalyDetection(config)
-    if config.get("checkpoint"):
-        state = torch.load(config.checkpoint, map_location="cpu")
-        model.load_state_dict(state["model"])
-    return model
-
-# update 2
-
-# update 3
-
-# update 14
+        z = self.encoder(x)
+        return self.decoder(z)
